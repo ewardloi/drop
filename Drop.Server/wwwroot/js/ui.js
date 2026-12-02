@@ -5,6 +5,7 @@
   let deviceMenuController = null;
   let textDialogSecretValue = "";
   let textDialogSecretMasked = false;
+  let textDialogIsHtml = false;
 
   const ICON = {
     spinner: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" class="spin"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="42" stroke-dashoffset="14"/></svg>`,
@@ -1011,9 +1012,10 @@
 
   function createReceivedRow(entry) {
     const special = ["clipboard", "secret"].includes(entry.transferKind);
+    const isHtml = isClipboardHtml(entry);
     const textActions =
-      entry.transferKind === "secret" || isClipboardText(entry) || isClipboardHtml(entry);
-    const kindLabel = entry.transferKind === "clipboard" ? "Clipboard" : "Secret";
+      entry.transferKind === "secret" || isClipboardText(entry) || isHtml;
+    const kindLabel = entry.transferKind === "clipboard" ? `Clipboard · ${isHtml ? "HTML" : "Text"}` : "Secret";
     const titleText = special
       ? `${entry.senderName || "Unknown device"} · ${kindLabel}`
       : entry.relativePath;
@@ -1030,7 +1032,8 @@
           <div class="card-actions">
             ${textActions
               ? `<button class="btn-secondary icon-only view-btn" title="View">${ICON.eye}</button>
-                 <button class="btn-secondary icon-only copy-btn" title="Copy">${ICON.copy}</button>`
+                 <button class="btn-secondary icon-only copy-btn" title="Copy">${ICON.copy}</button>
+                 ${isHtml ? `<button class="btn-secondary icon-only dl-btn" title="Download">${ICON.download}</button>` : ''}`
               : `<button class="btn-secondary icon-only dl-btn" title="Download">${ICON.download}</button>`}
             <button class="btn-danger icon-only del-btn" title="Delete">${ICON.trash}</button>
           </div>
@@ -1278,9 +1281,15 @@
         isSecret ? "Received secret" : "Received clipboard";
       textDialogSecretValue = await file.text();
       textDialogSecretMasked = isSecret;
-      document.getElementById("text-dialog-value").value = isSecret
-        ? maskSecretText(textDialogSecretValue)
-        : textDialogSecretValue;
+      textDialogIsHtml = isHtml && !isSecret;
+      if (textDialogIsHtml) {
+        showTextDialogHtml(textDialogSecretValue);
+      } else {
+        showTextDialogPlain();
+        document.getElementById("text-dialog-value").value = isSecret
+          ? maskSecretText(textDialogSecretValue)
+          : textDialogSecretValue;
+      }
       document.getElementById("text-dialog-copy").hidden = false;
       document.getElementById("text-dialog-submit").hidden = true;
       document.getElementById("text-dialog-toggle").hidden = !isSecret;
@@ -1299,6 +1308,43 @@
     return text.replace(/[^\r\n]/g, "•");
   }
 
+  function showTextDialogHtml(html) {
+    const frame = document.getElementById("text-dialog-html");
+    frame.srcdoc =
+      '<meta http-equiv="Content-Security-Policy" ' +
+      "content=\"default-src 'none'; img-src data: blob:; " +
+      "style-src 'unsafe-inline'; font-src data:\">" +
+      '<base target="_blank">' +
+      html;
+    frame.hidden = false;
+    document.getElementById("text-dialog-value").hidden = true;
+  }
+
+  function showTextDialogPlain() {
+    const frame = document.getElementById("text-dialog-html");
+    frame.srcdoc = "";
+    frame.hidden = true;
+    document.getElementById("text-dialog-value").hidden = false;
+  }
+
+  function htmlToPlainText(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return doc.body.innerText || doc.body.textContent || "";
+  }
+
+  async function writeClipboard(text, isHtml) {
+    if (isHtml && typeof ClipboardItem === "function" && navigator.clipboard.write) {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/html": new Blob([text], { type: "text/html" }),
+          "text/plain": new Blob([htmlToPlainText(text)], { type: "text/plain" }),
+        }),
+      ]);
+      return;
+    }
+    await navigator.clipboard.writeText(text);
+  }
+
   function updateTextDialogToggle() {
     const button = document.getElementById("text-dialog-toggle");
     const isVisible = !textDialogSecretMasked;
@@ -1315,7 +1361,7 @@
   async function copyReceivedText(entry) {
     try {
       const file = await window.OpfsStore.getFile(entry);
-      await navigator.clipboard.writeText(await file.text());
+      await writeClipboard(await file.text(), isClipboardHtml(entry));
       toast("Copied to clipboard", "success");
     } catch (err) {
       log.error("Could not copy received text", err);
@@ -1334,6 +1380,8 @@
       document.getElementById("text-dialog-title").textContent = "Send secret";
       textDialogSecretValue = "";
       textDialogSecretMasked = true;
+      textDialogIsHtml = false;
+      showTextDialogPlain();
       value.value = "";
       value.readOnly = false;
       value.classList.add("secret-masked");
@@ -1379,7 +1427,7 @@
   
   textDialogCopyButton.addEventListener("click", async () => {
     try {
-      await navigator.clipboard.writeText(textDialogSecretValue);
+      await writeClipboard(textDialogSecretValue, textDialogIsHtml);
       textDialogCopyButton.textContent = "Copied";
       clearTimeout(textDialogCopyResetTimer);
   
@@ -1421,6 +1469,8 @@
   document.getElementById("text-dialog").addEventListener("close", () => {
     if (document.getElementById("text-dialog").dataset.mode !== "view") return;
     textDialogSecretValue = "";
+    textDialogIsHtml = false;
+    showTextDialogPlain();
     document.getElementById("text-dialog-value").value = "";
   });
 

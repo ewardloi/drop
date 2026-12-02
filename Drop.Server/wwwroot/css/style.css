@@ -983,6 +983,14 @@ p {
   outline: none;
   border-color: var(--color-accent);
 }
+.text-dialog-html {
+  display: block;
+  width: 100%;
+  height: min(55vh, 480px);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
 #text-dialog-value.secret-masked {
   -webkit-text-security: disc;
 }
