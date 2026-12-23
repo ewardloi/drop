@@ -1084,7 +1084,7 @@
     sub.textContent = special ? `${kindLabel} · ${formatBytes(entry.size)}` : formatBytes(entry.size);
 
     let time = row.querySelector(".card-time");
-    const receivedAt = special ? formatReceivedAt(entry.receivedAt) : "";
+    const receivedAt = formatReceivedAt(entry.receivedAt);
     if (receivedAt) {
       if (!time) {
         time = document.createElement("div");
