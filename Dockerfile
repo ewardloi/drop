@@ -1,6 +1,6 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
-
+# test
 COPY Drop.Server/Drop.Server.csproj Drop.Server/
 RUN dotnet restore Drop.Server/Drop.Server.csproj
 
